@@ -8,7 +8,6 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
-// Parser para TypeScript/JavaScript
 
 struct NodoAST {
 	string etiqueta;

@@ -30,8 +30,7 @@ class Lexico {
 		bool hasPeek;
 		token peekToken;
 
-		ArrayList<string> tablaSimbolos;   // Almacena los identificadores (simplificado)
-		// Palabras reservadas de TypeScript/JavaScript
+		ArrayList<string> tablaSimbolos;
 		static unordered_set<string> palabrasReservadas;
 
 		void load(istream& in);

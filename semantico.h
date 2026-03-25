@@ -8,7 +8,6 @@
 #include <memory>
 #include <stdexcept>
 #include "sintactico.h"
-// Semántico para TypeScript/JavaScript
 
 using namespace std;
 

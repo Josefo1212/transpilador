@@ -2,7 +2,6 @@
 #ifndef ARRAYLIST_H
 #define ARRAYLIST_H
 
-// Lista enlazada usada en el transpilador TypeScript/JavaScript
 using namespace std;
 
 template <typename T>

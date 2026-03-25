@@ -3,7 +3,6 @@
 #define TOKEN_H
 
 #include <string>
-// Token para TypeScript/JavaScript
 
 using namespace std;
 

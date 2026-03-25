@@ -106,18 +106,14 @@ void GeneradorJS::generarDesdeTypeScript(istream& in, ostream& out) {
     for (size_t i = 0; i < tokens.size(); ++i) {
         const string& lex = tokens[i].getLexema();
 
-        // Eliminar bloques 'declare ... ;'
         if (lex == "declare") {
-            // Saltar declaraciones ambient hasta ';'.
             while (i < tokens.size() && tokens[i].getLexema() != ";") {
                 ++i;
             }
             continue;
         }
 
-        // Eliminar bloques 'enum ... { ... }'
         if (lex == "enum") {
-            // Saltar hasta la llave de apertura
             while (i < tokens.size() && tokens[i].getLexema() != "{") ++i;
             if (i < tokens.size() && tokens[i].getLexema() == "{") {
                 int llaves = 0;
@@ -133,7 +129,6 @@ void GeneradorJS::generarDesdeTypeScript(istream& in, ostream& out) {
             continue;
         }
 
-        // Eliminar bloques 'interface ... { ... }'
         if (lex == "interface") {
             while (i < tokens.size() && tokens[i].getLexema() != "{") ++i;
             int llaves = 0;
@@ -148,7 +143,6 @@ void GeneradorJS::generarDesdeTypeScript(istream& in, ostream& out) {
             continue;
         }
 
-        // Eliminar declaraciones 'type ... = ... ;'
         if (lex == "type") {
             for (; i < tokens.size() && tokens[i].getLexema() != ";"; ++i) {}
             continue;
