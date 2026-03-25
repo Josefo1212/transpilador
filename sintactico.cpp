@@ -92,6 +92,15 @@ shared_ptr<NodoAST> Sintactico::programa() {
     while (actual.getTipo() != token::FIN) {
         if (actual.getLexema() == "#") {
             nodoPrograma->agregarHijo(directivaPreprocesador());
+        } else if (actual.getTipo() == token::PALABRA_RESERVADA && actual.getLexema() == "declare") {
+            coincidir(token::PALABRA_RESERVADA);
+            nodoPrograma->agregarHijo(sentencia());
+        } else if (actual.getTipo() == token::PALABRA_RESERVADA && actual.getLexema() == "type") {
+            consumirTypeAlias();
+        } else if (actual.getTipo() == token::PALABRA_RESERVADA && actual.getLexema() == "interface") {
+            consumirInterface();
+        } else if (actual.getTipo() == token::PALABRA_RESERVADA && actual.getLexema() == "enum") {
+            consumirEnum();
         } else if (esTipoDato(actual) && siguienteToken().getTipo() == token::IDENTIFICADOR) {
             nodoPrograma->agregarHijo(definicionFuncion());
         } else {
@@ -201,6 +210,16 @@ shared_ptr<NodoAST> Sintactico::declaracionSinPuntoComa() {
     token identificador = actual;
     coincidir(token::IDENTIFICADOR);
     nodoDeclaracion->agregarHijo(crearNodoToken("Identificador", identificador));
+
+    if (actual.getLexema() == ":") {
+        coincidir(":");
+        string anotacion;
+        while (actual.getTipo() != token::FIN && actual.getLexema() != "=" && actual.getLexema() != ";") {
+            anotacion += actual.getLexema();
+            avanzar();
+        }
+        nodoDeclaracion->agregarHijo(crearNodo("AnotacionTipo: " + anotacion));
+    }
 
     if (actual.getLexema() == "[") {
         coincidir("[");
@@ -519,12 +538,28 @@ shared_ptr<NodoAST> Sintactico::primaria() {
             nodo = nodoIndice;
         }
         return nodo;
+    } else if (actual.getTipo() == token::PALABRA_RESERVADA && (actual.getLexema() == "true" || actual.getLexema() == "false")) {
+        token booleano = actual;
+        coincidir(token::PALABRA_RESERVADA);
+        return crearNodoToken("Booleano", booleano);
     } else if (actual.getTipo() == token::NUMERO || actual.getTipo() == token::CADENA || actual.getTipo() == token::CARACTER) {
         token literal = actual;
         avanzar();
         if (literal.getTipo() == token::NUMERO) return crearNodoToken("Numero", literal);
         if (literal.getTipo() == token::CARACTER) return crearNodoToken("Caracter", literal);
         return crearNodoToken("Cadena", literal);
+    } else if (actual.getLexema() == "[") {
+        shared_ptr<NodoAST> arreglo = crearNodo("ArregloLiteral");
+        coincidir("[");
+        if (actual.getLexema() != "]") {
+            arreglo->agregarHijo(expresion());
+            while (actual.getLexema() == ",") {
+                coincidir(",");
+                arreglo->agregarHijo(expresion());
+            }
+        }
+        coincidir("]");
+        return arreglo;
     } else if (actual.getLexema() == "(") {
         coincidir("(");
         shared_ptr<NodoAST> nodo = expresion();
@@ -539,7 +574,8 @@ shared_ptr<NodoAST> Sintactico::primaria() {
 bool Sintactico::esTipoDato(const token& tok) const {
     if (tok.getTipo() == token::PALABRA_RESERVADA) {
         string lex = tok.getLexema();
-        return lex == "int" || lex == "float" || lex == "char";
+        return lex == "int" || lex == "float" || lex == "char" ||
+               lex == "let" || lex == "const" || lex == "var";
     }
     return false;
 }
@@ -643,4 +679,54 @@ shared_ptr<NodoAST> Sintactico::inicializador() {
 // Construye el mensaje de error sintactico.
 runtime_error Sintactico::errorSintactico(const string& mensaje) const {
     return runtime_error("Error sintactico en linea " + to_string(actual.getLinea()) + ", columna " + to_string(actual.getColumna()) + ": " + mensaje);
+}
+
+void Sintactico::consumirHastaPuntoComa() {
+    while (actual.getTipo() != token::FIN && actual.getLexema() != ";") {
+        avanzar();
+    }
+    coincidir(";");
+}
+
+void Sintactico::consumirBloqueLlaves() {
+    coincidir("{");
+    int profundidad = 1;
+    while (actual.getTipo() != token::FIN && profundidad > 0) {
+        if (actual.getLexema() == "{") {
+            ++profundidad;
+        } else if (actual.getLexema() == "}") {
+            --profundidad;
+        }
+        avanzar();
+    }
+    if (profundidad != 0) {
+        throw errorSintactico("Bloque sin cerrar");
+    }
+}
+
+void Sintactico::consumirTypeAlias() {
+    coincidir(token::PALABRA_RESERVADA);
+    if (actual.getTipo() == token::IDENTIFICADOR) {
+        coincidir(token::IDENTIFICADOR);
+    }
+    if (actual.getLexema() == "=") {
+        coincidir("=");
+    }
+    consumirHastaPuntoComa();
+}
+
+void Sintactico::consumirInterface() {
+    coincidir(token::PALABRA_RESERVADA);
+    if (actual.getTipo() == token::IDENTIFICADOR) {
+        coincidir(token::IDENTIFICADOR);
+    }
+    consumirBloqueLlaves();
+}
+
+void Sintactico::consumirEnum() {
+    coincidir(token::PALABRA_RESERVADA);
+    if (actual.getTipo() == token::IDENTIFICADOR) {
+        coincidir(token::IDENTIFICADOR);
+    }
+    consumirBloqueLlaves();
 }

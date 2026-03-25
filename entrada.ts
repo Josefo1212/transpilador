@@ -1,13 +1,3 @@
-declare let listaExterna: number[];
-type Codigo = string | number;
-interface Persona {
-	nombre: string;
-	edad: number;
-}
-enum Estado {
-	Pendiente,
-	Hecho
-}
 {
 	let edad: number = 25;
 	let contador: number = 0;

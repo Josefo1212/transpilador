@@ -387,7 +387,7 @@ void Semantico::visitarBloque(shared_ptr<NodoAST> nodo) {
 
 // Visita de declaracion
 void Semantico::visitarDeclaracion(shared_ptr<NodoAST> nodo) {
-    // Nodo "Declaracion" tiene hijos: [Tipo, Identificador, (opcional Arreglo), (opcional Inicializador)]
+    // Nodo "Declaracion" tiene hijos: [Tipo, Identificador, (opcionales ...)]
     if (nodo->hijos.size() < 2) throw runtime_error("Declaracion mal formada");
 
     // Obtener tipo
@@ -395,31 +395,61 @@ void Semantico::visitarDeclaracion(shared_ptr<NodoAST> nodo) {
     size_t pos = tipoLex.find(": ");
     string tipoStr = (pos != string::npos) ? tipoLex.substr(pos + 2) : "";
     TipoVariable tipoVar;
+    bool tipoInferible = false;
     bool esChar = false;
     if (tipoStr == "int") tipoVar = TipoVariable::ENTERO;
     else if (tipoStr == "float") tipoVar = TipoVariable::FLOTANTE;
     else if (tipoStr == "char") { tipoVar = TipoVariable::ENTERO; esChar = true; } // char es entero en C
-    else tipoVar = TipoVariable::DESCONOCIDO;
+    else if (tipoStr == "let" || tipoStr == "const" || tipoStr == "var") {
+        tipoVar = TipoVariable::DESCONOCIDO;
+        tipoInferible = true;
+    } else tipoVar = TipoVariable::DESCONOCIDO;
 
     // Obtener nombre
     string idLex = nodo->hijos[1]->etiqueta; // "Identificador: x"
     pos = idLex.find(": ");
     string nombre = (pos != string::npos) ? idLex.substr(pos + 2) : "";
 
+    string anotacionTipo;
     bool esArreglo = false;
     int tamArreglo = 0;
-    size_t indice = 2;
-    if (indice < nodo->hijos.size() && nodo->hijos[indice]->etiqueta == "Arreglo") {
-        esArreglo = true;
-        auto arrNodo = nodo->hijos[indice];
-        if (!arrNodo->hijos.empty()) {
-            // Hay tamaño específico
-            string tamLex = arrNodo->hijos[0]->etiqueta; // "Tamano: 10"
-            pos = tamLex.find(": ");
-            string tamStr = (pos != string::npos) ? tamLex.substr(pos + 2) : "";
-            tamArreglo = stoi(tamStr);
+    shared_ptr<NodoAST> initNodo = nullptr;
+
+    for (size_t indice = 2; indice < nodo->hijos.size(); ++indice) {
+        const string& et = nodo->hijos[indice]->etiqueta;
+        if (et.find("AnotacionTipo: ") == 0) {
+            anotacionTipo = et.substr(15);
+        } else if (et == "Arreglo") {
+            esArreglo = true;
+            auto arrNodo = nodo->hijos[indice];
+            if (!arrNodo->hijos.empty()) {
+                string tamLex = arrNodo->hijos[0]->etiqueta; // "Tamano: 10"
+                pos = tamLex.find(": ");
+                string tamStr = (pos != string::npos) ? tamLex.substr(pos + 2) : "";
+                tamArreglo = stoi(tamStr);
+            }
+        } else if (et == "Inicializador") {
+            initNodo = nodo->hijos[indice];
         }
-        ++indice;
+    }
+
+    if (!anotacionTipo.empty()) {
+        string base = anotacionTipo;
+        if (base.size() >= 2 && base.substr(base.size() - 2) == "[]") {
+            esArreglo = true;
+            base = base.substr(0, base.size() - 2);
+        }
+
+        if (base == "number") {
+            tipoVar = TipoVariable::ENTERO;
+        } else if (base == "string") {
+            tipoVar = TipoVariable::CADENA;
+        } else if (base == "boolean") {
+            tipoVar = TipoVariable::BOOLEANO;
+        } else if (base == "char") {
+            tipoVar = TipoVariable::ENTERO;
+            esChar = true;
+        }
     }
 
     // Tratar char[] como CADENA.
@@ -432,12 +462,70 @@ void Semantico::visitarDeclaracion(shared_ptr<NodoAST> nodo) {
     declararVariable(nombre, sim);
 
     // Si hay inicializador
-    if (indice < nodo->hijos.size() && nodo->hijos[indice]->etiqueta == "Inicializador") {
-        auto initNodo = nodo->hijos[indice];
+    if (initNodo) {
         if (!initNodo->hijos.empty()) {
+            auto valorInit = initNodo->hijos[0];
+
+            if (valorInit->etiqueta == "ArregloLiteral") {
+                if (!esArreglo) {
+                    throw runtime_error("Error semantico: literal de arreglo asignado a variable no arreglo '" + nombre + "'");
+                }
+
+                TipoVariable tipoElemento = TipoVariable::DESCONOCIDO;
+                for (auto& elem : valorInit->hijos) {
+                    TipoVariable tipoElemActual = visitarExpresionTipo(elem);
+                    if (tipoElemento == TipoVariable::DESCONOCIDO) {
+                        tipoElemento = tipoElemActual;
+                        continue;
+                    }
+
+                    if (esTipoNumericoVar(tipoElemento) && esTipoNumericoVar(tipoElemActual)) {
+                        tipoElemento = promoverTipoNumericoVar(tipoElemento, tipoElemActual);
+                        continue;
+                    }
+
+                    if (tipoElemento != tipoElemActual) {
+                        throw runtime_error("Error semantico: tipos incompatibles dentro del literal de arreglo de '" + nombre + "'");
+                    }
+                }
+
+                if (tipoInferible && tipoVar == TipoVariable::DESCONOCIDO) {
+                    auto& ambito = tablaSimbolos.back();
+                    ambito[nombre].tipo = tipoElemento;
+                } else if (tipoVar != TipoVariable::DESCONOCIDO && tipoElemento != TipoVariable::DESCONOCIDO) {
+                    if (tipoVar == TipoVariable::BOOLEANO) {
+                        if (tipoElemento != TipoVariable::BOOLEANO) {
+                            throw runtime_error("Error semantico: tipo de inicializador incompatible con el arreglo booleano '" + nombre + "'");
+                        }
+                    } else if (tipoVar == TipoVariable::CADENA) {
+                        if (tipoElemento != TipoVariable::CADENA) {
+                            throw runtime_error("Error semantico: tipo de inicializador incompatible con el arreglo de cadenas '" + nombre + "'");
+                        }
+                    } else {
+                        TipoNumerico tipoInit = obtenerTipoNumericoDeTipoVariable(tipoElemento);
+                        TipoNumerico tipoVarNum = obtenerTipoNumericoDeTipoVariable(tipoVar);
+                        if (!sonCompatibles(tipoVarNum, tipoInit, "=")) {
+                            throw IncompatibilidadTiposNumericosError("Tipo de inicializador incompatible con el arreglo '" + nombre + "'");
+                        }
+                        verificarAsignacionNumericaEstrica(tipoVarNum, tipoInit, "inicializacion de arreglo '" + nombre + "'");
+                    }
+                }
+
+                if (tamArreglo == 0) {
+                    auto& ambito = tablaSimbolos.back();
+                    ambito[nombre].tamanoArreglo = static_cast<int>(valorInit->hijos.size());
+                } else if (tamArreglo < static_cast<int>(valorInit->hijos.size())) {
+                    throw runtime_error("Error semantico: el literal de arreglo excede el tamano declarado en '" + nombre + "'");
+                }
+
+                auto& ambito = tablaSimbolos.back();
+                ambito[nombre].inicializado = true;
+                return;
+            }
+
             // Caso especial: char[] = "..." (string literal)
-            if (esArreglo && esChar && initNodo->hijos[0]->etiqueta.find("Cadena: ") == 0) {
-                string lex = initNodo->hijos[0]->etiqueta.substr(8);
+            if (esArreglo && esChar && valorInit->etiqueta.find("Cadena: ") == 0) {
+                string lex = valorInit->etiqueta.substr(8);
                 int len = longitudCadenaLiteral(lex);
                 int requerido = len + 1; // incluye '\0'
 
@@ -453,23 +541,30 @@ void Semantico::visitarDeclaracion(shared_ptr<NodoAST> nodo) {
             } else {
                 // Endurecer: char solo acepta literal de carácter, char[] solo literal de cadena
                 if (tipoVar == TipoVariable::CADENA) {
-                    // char[] = ...
-                    TipoVariable tipoInitVar = visitarExpresionTipo(initNodo->hijos[0]);
-                    if (tipoInitVar != TipoVariable::CADENA)
-                        throw runtime_error("Error semantico: tipo de inicializador incompatible con la CADENA '" + nombre + "'");
+                    if (valorInit->etiqueta.find("Cadena: ") != 0 && valorInit->etiqueta.find("Caracter: ") != 0) {
+                        TipoVariable tipoInitVar = visitarExpresionTipo(valorInit);
+                        if (tipoInitVar != TipoVariable::CADENA)
+                            throw runtime_error("Error semantico: tipo de inicializador incompatible con la CADENA '" + nombre + "'");
+                    }
+                } else if (tipoVar == TipoVariable::BOOLEANO) {
+                    TipoVariable tipoInitVar = visitarExpresionTipo(valorInit);
+                    if (tipoInitVar != TipoVariable::BOOLEANO) {
+                        throw runtime_error("Error semantico: inicializador incompatible con la variable booleana '" + nombre + "'");
+                    }
                 } else if (tipoVar == TipoVariable::ENTERO && esChar) {
                     // char = ...
-                    auto hijo = initNodo->hijos[0];
-                    if (hijo->etiqueta.find("Caracter: ") == 0) {
-                        // En C estándar, una constante de carácter puede ser multi-carácter (ej. '10'),
-                        // su valor es implementación-definido y normalmente el compilador emitiría un warning.
-                        // Aquí lo aceptamos como inicializador válido de char.
-                    } else {
+                    if (valorInit->etiqueta.find("Caracter: ") != 0) {
                         throw runtime_error("Error semantico: un char debe inicializarse con un literal entre comillas simples");
                     }
                 } else {
                     // int/float normales
-                    TipoVariable tipoInitVar = visitarExpresionTipo(initNodo->hijos[0]);
+                    TipoVariable tipoInitVar = visitarExpresionTipo(valorInit);
+                    if (tipoInferible && tipoVar == TipoVariable::DESCONOCIDO) {
+                        auto& ambito = tablaSimbolos.back();
+                        ambito[nombre].tipo = tipoInitVar;
+                        ambito[nombre].inicializado = true;
+                        return;
+                    }
                     TipoNumerico tipoInit = obtenerTipoNumericoDeTipoVariable(tipoInitVar);
                     TipoNumerico tipoVarNum = obtenerTipoNumericoDeTipoVariable(tipoVar);
                     if (!sonCompatibles(tipoVarNum, tipoInit, "="))
@@ -565,6 +660,14 @@ TipoVariable Semantico::visitarExpresionTipo(shared_ptr<NodoAST> nodo, bool requ
 
     if (etiq.find("Cadena: ") == 0) {
         return TipoVariable::CADENA;
+    }
+
+    if (etiq.find("Booleano: ") == 0) {
+        return TipoVariable::BOOLEANO;
+    }
+
+    if (etiq == "ArregloLiteral") {
+        return TipoVariable::DESCONOCIDO;
     }
 
     if (etiq.find("Caracter: ") == 0) {
@@ -678,6 +781,9 @@ TipoVariable Semantico::visitarExpresionTipo(shared_ptr<NodoAST> nodo, bool requ
         if (tipoIzq == TipoVariable::CADENA) {
             if (tipoDer != TipoVariable::CADENA)
                 throw runtime_error("Error semantico: asignacion incompatible a CADENA");
+        } else if (tipoIzq == TipoVariable::BOOLEANO) {
+            if (tipoDer != TipoVariable::BOOLEANO)
+                throw runtime_error("Error semantico: asignacion incompatible a BOOLEANO");
         } else {
             TipoNumerico izqNum = obtenerTipoNumericoDeTipoVariable(tipoIzq);
             TipoNumerico derNum = obtenerTipoNumericoDeTipoVariable(tipoDer);

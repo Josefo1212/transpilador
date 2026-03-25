@@ -1,6 +1,7 @@
 #include "generador.h"
 #include "lexico.h"
 
+#include <stdexcept>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -91,7 +92,58 @@ void GeneradorJS::generarDesdeTypeScript(istream& in, ostream& out) {
     for (;;) {
         token t = lexico.siguiente();
         if (t.getTipo() == token::FIN) break;
+        if (t.getTipo() == token::DESCONOCIDO) {
+            throw runtime_error(
+                "Error lexico en linea " + to_string(t.getLinea()) +
+                ", columna " + to_string(t.getColumna()) +
+                ": token invalido '" + t.getLexema() + "'"
+            );
+        }
         tokens.push_back(t);
+    }
+
+    // Validacion basica de delimitadores para rechazar entradas sintacticamente inconsistentes.
+    vector<token> pilaDelimitadores;
+    for (const auto& t : tokens) {
+        const string& lex = t.getLexema();
+        if (lex == "(" || lex == "{" || lex == "[") {
+            pilaDelimitadores.push_back(t);
+            continue;
+        }
+        if (lex == ")" || lex == "}" || lex == "]") {
+            if (pilaDelimitadores.empty()) {
+                throw runtime_error(
+                    "Error sintactico en linea " + to_string(t.getLinea()) +
+                    ", columna " + to_string(t.getColumna()) +
+                    ": delimitador de cierre sin apertura '" + lex + "'"
+                );
+            }
+
+            const string& apertura = pilaDelimitadores.back().getLexema();
+            const bool coincide =
+                (apertura == "(" && lex == ")") ||
+                (apertura == "{" && lex == "}") ||
+                (apertura == "[" && lex == "]");
+
+            if (!coincide) {
+                throw runtime_error(
+                    "Error sintactico en linea " + to_string(t.getLinea()) +
+                    ", columna " + to_string(t.getColumna()) +
+                    ": delimitador de cierre inesperado '" + lex + "'"
+                );
+            }
+
+            pilaDelimitadores.pop_back();
+        }
+    }
+
+    if (!pilaDelimitadores.empty()) {
+        const token& abierto = pilaDelimitadores.back();
+        throw runtime_error(
+            "Error sintactico en linea " + to_string(abierto.getLinea()) +
+            ", columna " + to_string(abierto.getColumna()) +
+            ": delimitador sin cierre '" + abierto.getLexema() + "'"
+        );
     }
 
     vector<string> salida;

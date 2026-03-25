@@ -73,6 +73,11 @@ private:
 	shared_ptr<NodoAST> expresionPostfija();
 	shared_ptr<NodoAST> primaria();
 	shared_ptr<NodoAST> inicializador();
+	void consumirHastaPuntoComa();
+	void consumirBloqueLlaves();
+	void consumirTypeAlias();
+	void consumirInterface();
+	void consumirEnum();
 
 	bool esTipoDato(const token& tok) const;
 	bool esReturn(const token& tok) const;
